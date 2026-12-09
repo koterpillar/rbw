@@ -9,9 +9,6 @@ targets = [
 version = 2
 yanked = "deny"
 ignore = [
-    # this is a timing attack against using the rsa crate for encryption, but
-    # we only use rsa decryption here
-    "RUSTSEC-2023-0071",
     # this is only a warning about being unmaintained, the only known
     # undefined behavior is in a function we don't use
     "RUSTSEC-2025-0069",
