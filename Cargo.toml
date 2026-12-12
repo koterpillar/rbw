@@ -71,7 +71,7 @@ tokio-tungstenite = { version = "0.30.0", features = [
     "rustls-tls-native-roots",
     "url",
 ] }
-tokio = { version = "1.54.0", features = ["full"] }
+tokio = { version = "1.54.2", features = ["full"] }
 totp-rs = { version = "6.0.0", features = ["steam", "otpauth"] }
 url = "2.5.9"
 urlencoding = "2.1.3"
