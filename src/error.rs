@@ -23,14 +23,8 @@ pub enum Error {
     #[error("failed to create sso callback server: {err}")]
     CreateSSOCallbackServer { err: std::io::Error },
 
-    #[error("failed to encrypt remotely")]
-    EncryptRemote,
-
     #[error("failed to decrypt")]
     Decrypt { source: block_padding::Error },
-
-    #[error("failed to decrypt remotely")]
-    DecryptRemote,
 
     #[error("failed to find data directory")]
     FailedToFindDataDirectory,
@@ -185,6 +179,9 @@ pub enum Error {
 
     #[error("api request unauthorized")]
     RequestUnauthorized,
+
+    #[error("session expired, run `rbw login` to log in again")]
+    SessionExpired,
 
     #[error("error making api request")]
     Reqwest { source: reqwest::Error },

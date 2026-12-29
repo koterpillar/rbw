@@ -15,7 +15,10 @@ pub const VERSION: u32 = {
     let minor = parse_component(env!("CARGO_PKG_VERSION_MINOR"));
     let patch = parse_component(env!("CARGO_PKG_VERSION_PATCH"));
 
-    major * 1_000_000 + minor * 1_000 + patch
+    // The daemon now accepts vault operations in place of Encrypt and Decrypt.
+    // Distinguish the new protocol from older builds with the same crate version.
+    const DAEMON_VAULT_PROTOCOL: u32 = 1 << 31;
+    DAEMON_VAULT_PROTOCOL | (major * 1_000_000 + minor * 1_000 + patch)
 };
 
 #[derive(serde::Serialize, serde::Deserialize, Debug)]
@@ -151,6 +154,24 @@ impl Environment {
     }
 }
 
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
+pub struct FindArgs {
+    pub needle: String,
+    pub user: Option<String>,
+    pub folder: Option<String>,
+    pub ignorecase: bool,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
+pub struct AddEntry {
+    pub name: String,
+    pub username: Option<String>,
+    pub uris: Vec<(String, Option<crate::api::UriMatchType>)>,
+    pub folder: Option<String>,
+    pub password: Option<String>,
+    pub notes: Option<String>,
+}
+
 #[derive(serde::Serialize, serde::Deserialize, Debug)]
 #[serde(tag = "type")]
 pub enum Action {
@@ -160,15 +181,20 @@ pub enum Action {
     CheckLock,
     Lock,
     Sync,
-    Decrypt {
-        cipherstring: String,
-        entry_key: Option<String>,
-        org_id: Option<String>,
+    Get(FindArgs),
+    Search {
+        term: String,
+        folder: Option<String>,
     },
-    Encrypt {
-        plaintext: String,
-        org_id: Option<String>,
+    Code(FindArgs),
+    Add(AddEntry),
+    Edit {
+        find: FindArgs,
+        password: Option<String>,
+        notes: Option<String>,
     },
+    Remove(FindArgs),
+    History(FindArgs),
     ClipboardStore {
         text: String,
     },
@@ -180,8 +206,22 @@ pub enum Action {
 #[serde(tag = "type")]
 pub enum Response {
     Ack,
-    Error { error: String },
-    Decrypt { plaintext: String },
-    Encrypt { cipherstring: String },
-    Version { version: u32 },
+    Error {
+        error: String,
+    },
+    Get {
+        entry: Box<crate::db::Entry>,
+    },
+    Search {
+        entries: Vec<crate::search::SearchEntry>,
+    },
+    Code {
+        code: String,
+    },
+    History {
+        entries: Vec<crate::db::HistoryEntry>,
+    },
+    Version {
+        version: u32,
+    },
 }
