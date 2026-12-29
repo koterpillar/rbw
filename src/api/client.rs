@@ -15,7 +15,7 @@ use crate::{
         ConnectTokenAuth, ConnectTokenReq, ConnectTokenRes, FoldersRes, FoldersResData,
         PreloginRes, SyncRes, TwoFactorProviderType,
     },
-    db::{Encrypted, Entry, EntryData},
+    db::{Entry, EntryData},
     error::{Error, Result},
     json::{DeserializeJsonWithPath as _, DeserializeJsonWithPathAsync as _},
 };
@@ -483,12 +483,7 @@ impl Client {
     pub async fn sync(
         &self,
         access_token: &str,
-    ) -> Result<(
-        String,
-        String,
-        HashMap<String, String>,
-        Vec<Entry<Encrypted>>,
-    )> {
+    ) -> Result<(String, String, HashMap<String, String>, Vec<Entry>)> {
         let res = ClientRequest::Sync(access_token)
             .req(self)
             .await?
@@ -496,7 +491,7 @@ impl Client {
 
         let sync_res: SyncRes = res.json_with_path().await?;
 
-        let ciphers: Vec<Entry<Encrypted>> = sync_res
+        let ciphers: Vec<Entry> = sync_res
             .ciphers
             .into_iter()
             .filter_map(|cipher| match cipher.into_entry(&sync_res.folders) {
@@ -545,7 +540,7 @@ impl Client {
         Ok(())
     }
 
-    pub async fn edit(&self, access_token: &str, entry: &Entry<Encrypted>) -> Result<()> {
+    pub async fn edit(&self, access_token: &str, entry: &Entry) -> Result<()> {
         let req: CiphersPutReq = entry.clone().into();
 
         ClientRequest::Edit(access_token, &entry.id, req)
@@ -591,20 +586,29 @@ impl Client {
         Ok(folders_res.id)
     }
 
-    pub async fn exchange_refresh_token(&self, refresh_token: &str) -> Result<String> {
+    pub async fn exchange_refresh_token(
+        &self,
+        refresh_token: &str,
+    ) -> Result<(String, Option<String>)> {
         let res = ClientRequest::ExchangeRefreshToken(refresh_token)
             .req(self)
             .await?;
-        let connect_res: ConnectRefreshTokenRes = res.json_with_path().await?;
-        Ok(connect_res.access_token)
-    }
 
-    pub async fn exchange_refresh_token_async(&self, refresh_token: &str) -> Result<String> {
-        let res = ClientRequest::ExchangeRefreshToken(refresh_token)
-            .req(self)
-            .await?;
+        let status = res.status();
+        if !status.is_success() {
+            let body = res.text().await.unwrap_or_default();
+            // Any other error could be temporary, and doesn't mean that the token is unusable
+            if is_invalid_grant(&body) {
+                return Err(Error::SessionExpired);
+            }
+            log::warn!("failed to refresh access token: {status}: {body}");
+            return Err(Error::RequestFailed {
+                status: status.as_u16(),
+            });
+        }
+
         let connect_res: ConnectRefreshTokenRes = res.json_with_path().await?;
-        Ok(connect_res.access_token)
+        Ok((connect_res.access_token, connect_res.refresh_token))
     }
 
     pub(super) fn api_url(&self, path: &str) -> String {
@@ -613,5 +617,24 @@ impl Client {
 
     pub(super) fn identity_url(&self, path: &str) -> String {
         format!("{}{}", self.identity_url, path)
+    }
+}
+
+/// Whether the response to a refresh request says that the refresh token expired or was revoked.
+fn is_invalid_grant(body: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(body).is_ok_and(|v| v["error"] == "invalid_grant")
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    #[test]
+    fn test_is_invalid_grant() {
+        assert!(is_invalid_grant(r#"{"error":"invalid_grant"}"#));
+        assert!(!is_invalid_grant(r#"{"error":"invalid_client"}"#));
+        assert!(!is_invalid_grant(r#"{"message":"invalid_grant"}"#));
+        assert!(!is_invalid_grant("<html>Bad Gateway</html>"));
+        assert!(!is_invalid_grant(""));
     }
 }
